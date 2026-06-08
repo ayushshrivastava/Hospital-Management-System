@@ -1,0 +1,88 @@
+﻿version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: healthcare_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: healthcare_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - healthcare-network
+
+  # Redis Cache (Optional)
+  redis:
+    image: redis:7-alpine
+    container_name: healthcare_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - healthcare-network
+
+  # ASP.NET Core API
+  api:
+    build:
+      context: .
+      dockerfile: ./src/Backend/Presentation/HealthcareApp.API/Dockerfile
+    container_name: healthcare_api
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: https://+:5001;http://+:5000
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /https/aspnetapp.pfx
+      ASPNETCORE_Kestrel__Certificates__Default__Password: ""
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=healthcare_db;Username=postgres;Password=postgres"
+      JwtSettings__Secret: "your-super-secret-jwt-key-min-32-characters-required-for-hs256-algorithm"
+      JwtSettings__Issuer: "HealthcareApp"
+      JwtSettings__Audience: "HealthcareAppUser"
+    ports:
+      - "5000:5000"
+      - "5001:5001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./certs:/https:ro
+    networks:
+      - healthcare-network
+
+  # Next.js Frontend
+  frontend:
+    build:
+      context: ./src/Frontend/healthcare-app
+      dockerfile: Dockerfile
+    container_name: healthcare_frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://api:5000
+      NEXT_PUBLIC_API_TIMEOUT: 30000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+    networks:
+      - healthcare-network
+
+volumes:
+  postgres_data:
+
+networks:
+  healthcare-network:
+    driver: bridge
+
